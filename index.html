@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0f1117">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>ClockIn</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --surface: #1a1d2e;
+      --surface2: #242740;
+      --border: #2d3155;
+      --primary: #4f8ef7;
+      --success: #22c55e;
+      --danger: #ef4444;
+      --warning: #f59e0b;
+      --text: #f1f5f9;
+      --muted: #64748b;
+      --radius: 12px;
+      --tab-h: 64px;
+      --safe-b: env(safe-area-inset-bottom, 0px);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      font-size: 16px;
+      overscroll-behavior: none;
+    }
+
+    #app {
+      height: calc(100dvh - var(--tab-h) - var(--safe-b));
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    /* ---- ALERT BANNER ---- */
+    #location-alert {
+      display: none;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: var(--warning);
+      color: #000;
+      padding: 14px 16px 12px;
+    }
+    #location-alert.show { display: block; }
+    #alert-title { font-size: 16px; font-weight: 800; margin-bottom: 10px; }
+    .alert-actions { display: flex; gap: 8px; }
+    .alert-actions button {
+      flex: 1; padding: 11px; border: none; border-radius: 8px;
+      font-size: 15px; font-weight: 700; cursor: pointer;
+    }
+    #alert-confirm { background: #000; color: #fff; }
+    #alert-dismiss { background: rgba(0,0,0,0.15); color: #000; }
+
+    /* ---- VIEWS ---- */
+    .view { display: none; padding: 16px; }
+    .view.active { display: block; }
+
+    /* ---- SECTION HEADER ---- */
+    .section-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 16px; padding-top: 2px;
+    }
+    .section-title { font-size: 22px; font-weight: 800; }
+
+    /* ---- STATUS VIEW ---- */
+    .status-card {
+      background: var(--surface);
+      border-radius: var(--radius);
+      padding: 20px;
+      margin-bottom: 12px;
+      border: 1px solid var(--border);
+      transition: background 0.3s, border-color 0.3s;
+    }
+    .status-card.clocked-in {
+      background: rgba(34, 197, 94, 0.08);
+      border-color: rgba(34, 197, 94, 0.3);
+    }
+    .status-label {
+      font-size: 11px; font-weight: 700;
+      letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); margin-bottom: 4px;
+    }
+    .status-state { font-size: 30px; font-weight: 800; margin-bottom: 4px; }
+    .status-state.clocked-in { color: var(--success); }
+    .status-state.clocked-out { color: var(--muted); }
+    .status-time { font-size: 14px; color: var(--muted); }
+    .duration-badge {
+      display: inline-block;
+      background: rgba(34, 197, 94, 0.18);
+      color: var(--success);
+      padding: 3px 10px; border-radius: 20px;
+      font-size: 14px; font-weight: 700; margin-top: 8px;
+    }
+
+    #action-btn {
+      width: 100%; padding: 20px; border: none;
+      border-radius: var(--radius);
+      font-size: 19px; font-weight: 800; cursor: pointer;
+      margin-bottom: 12px;
+      transition: transform 0.1s, opacity 0.1s;
+      letter-spacing: 0.02em;
+    }
+    #action-btn:active { transform: scale(0.98); opacity: 0.9; }
+    #action-btn.clock-in { background: var(--success); color: #fff; }
+    #action-btn.clock-out { background: var(--danger); color: #fff; }
+
+    /* Tracking row */
+    .tracking-row {
+      background: var(--surface); border-radius: var(--radius);
+      padding: 14px 16px; display: flex; align-items: center;
+      justify-content: space-between; margin-bottom: 12px;
+      border: 1px solid var(--border); cursor: pointer;
+    }
+    .tracking-label { font-size: 15px; font-weight: 600; }
+    .tracking-sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+
+    /* Toggle switch */
+    .toggle {
+      width: 50px; height: 28px; background: var(--border);
+      border-radius: 14px; position: relative;
+      transition: background 0.2s; flex-shrink: 0;
+    }
+    .toggle.on { background: var(--primary); }
+    .toggle::after {
+      content: ''; position: absolute;
+      width: 22px; height: 22px; background: white;
+      border-radius: 50%; top: 3px; left: 3px;
+      transition: transform 0.2s;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+    }
+    .toggle.on::after { transform: translateX(22px); }
+
+    /* Pulse dot */
+    .pulse-dot {
+      width: 9px; height: 9px; border-radius: 50%;
+      background: var(--muted); display: inline-block; margin-right: 6px;
+    }
+    .pulse-dot.active { background: var(--success); animation: pulse 2s infinite; }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.5; transform: scale(0.8); }
+    }
+
+    /* Location badge */
+    .location-badge {
+      background: var(--surface); border-radius: var(--radius);
+      padding: 13px 16px; display: flex; align-items: center;
+      gap: 12px; border: 1px solid var(--border); font-size: 14px;
+    }
+    .badge-icon { font-size: 22px; }
+    .badge-label { font-weight: 600; }
+    .badge-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    /* ---- LOCATIONS VIEW ---- */
+    .location-card {
+      background: var(--surface); border-radius: var(--radius);
+      padding: 16px; margin-bottom: 12px; border: 1px solid var(--border);
+    }
+    .location-card h3 {
+      font-size: 11px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.07em; color: var(--muted); margin-bottom: 10px;
+    }
+    .loc-coords { font-size: 15px; font-weight: 600; margin-bottom: 3px; font-family: monospace; }
+    .loc-set-time { font-size: 12px; color: var(--muted); margin-bottom: 12px; }
+    .loc-unset { font-size: 15px; color: var(--muted); font-style: italic; margin-bottom: 12px; }
+
+    .btn {
+      display: inline-block; padding: 10px 16px; border: none;
+      border-radius: 8px; font-size: 14px; font-weight: 600;
+      cursor: pointer; transition: opacity 0.1s;
+    }
+    .btn:active { opacity: 0.8; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-secondary { background: var(--surface2); color: var(--text); }
+    .btn-danger { background: rgba(239,68,68,0.15); color: var(--danger); }
+    .btn-row { display: flex; gap: 8px; }
+
+    /* Radius card */
+    .radius-card {
+      background: var(--surface); border-radius: var(--radius);
+      padding: 16px; border: 1px solid var(--border);
+    }
+    .radius-card h3 {
+      font-size: 11px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.07em; color: var(--muted); margin-bottom: 4px;
+    }
+    .radius-value { font-size: 26px; font-weight: 800; margin-bottom: 10px; }
+    input[type="range"] { width: 100%; accent-color: var(--primary); cursor: pointer; }
+    .radius-labels {
+      display: flex; justify-content: space-between;
+      font-size: 11px; color: var(--muted); margin-top: 4px;
+    }
+
+    /* ---- LOG VIEW ---- */
+    .log-summary {
+      background: var(--surface); border-radius: var(--radius);
+      padding: 16px; margin-bottom: 12px; border: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .log-summary-label { font-size: 12px; color: var(--muted); font-weight: 600; margin-bottom: 2px; }
+    .log-today { font-size: 24px; font-weight: 800; color: var(--success); }
+    .log-week { font-size: 18px; font-weight: 800; }
+
+    .log-entry {
+      background: var(--surface); border-radius: var(--radius);
+      padding: 14px 16px; margin-bottom: 8px; border: 1px solid var(--border);
+      position: relative;
+    }
+    .log-entry.in-progress { border-color: rgba(34,197,94,0.3); }
+    .log-entry-date {
+      font-size: 12px; font-weight: 700; color: var(--muted);
+      margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.05em;
+    }
+    .log-row { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 4px; }
+    .log-lbl { color: var(--muted); }
+    .log-val { font-weight: 600; }
+    .log-dur {
+      display: inline-block; margin-top: 8px;
+      background: rgba(79,142,247,0.15); color: var(--primary);
+      padding: 2px 10px; border-radius: 20px; font-size: 13px; font-weight: 600;
+    }
+    .log-active-badge {
+      display: inline-block; margin-top: 6px;
+      background: rgba(34,197,94,0.15); color: var(--success);
+      padding: 2px 10px; border-radius: 20px; font-size: 13px; font-weight: 600;
+    }
+    .log-delete {
+      position: absolute; top: 8px; right: 8px;
+      background: none; border: none; color: var(--muted);
+      font-size: 20px; cursor: pointer; padding: 4px 8px; line-height: 1;
+    }
+    .log-delete:active { color: var(--danger); }
+    .log-empty { text-align: center; color: var(--muted); padding: 48px 20px; font-size: 15px; line-height: 1.6; }
+
+    /* ---- BOTTOM NAV ---- */
+    #tabs {
+      position: fixed; bottom: 0; left: 0; right: 0;
+      height: calc(var(--tab-h) + var(--safe-b));
+      padding-bottom: var(--safe-b);
+      background: var(--surface); border-top: 1px solid var(--border);
+      display: flex; z-index: 50;
+    }
+    .tab-btn {
+      flex: 1; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 3px;
+      border: none; background: none; color: var(--muted);
+      font-size: 10px; font-weight: 700; cursor: pointer;
+      text-transform: uppercase; letter-spacing: 0.05em;
+      padding-top: 8px; transition: color 0.15s;
+    }
+    .tab-btn.active { color: var(--primary); }
+    .tab-icon { font-size: 22px; }
+
+    /* ---- TOAST ---- */
+    #toast {
+      position: fixed; top: -64px; left: 50%; transform: translateX(-50%);
+      background: rgba(26,29,46,0.97); color: var(--text);
+      padding: 10px 20px; border-radius: 20px; font-size: 14px; font-weight: 600;
+      z-index: 1000; white-space: nowrap; transition: top 0.3s ease;
+      border: 1px solid var(--border);
+      max-width: calc(100vw - 32px); overflow: hidden; text-overflow: ellipsis;
+    }
+    #toast.show { top: 16px; }
+
+    /* ---- NOTICE ---- */
+    .notice {
+      background: rgba(79,142,247,0.1); border: 1px solid rgba(79,142,247,0.2);
+      border-radius: 10px; padding: 10px 14px; font-size: 13px;
+      color: #90b8ff; margin-bottom: 12px; line-height: 1.6;
+    }
+  </style>
+</head>
+<body>
+
+<!-- Alert banner for geofence events -->
+<div id="location-alert">
+  <div id="alert-title">📍 Arrived at work!</div>
+  <div class="alert-actions">
+    <button id="alert-confirm">Clock In Now</button>
+    <button id="alert-dismiss">Later</button>
+  </div>
+</div>
+
+<main id="app">
+
+  <!-- STATUS TAB -->
+  <section id="view-status" class="view active">
+    <div class="section-header">
+      <span class="section-title">Clock In / Out</span>
+      <span><span class="pulse-dot" id="pulse-dot"></span></span>
+    </div>
+
+    <div class="status-card" id="status-card">
+      <div class="status-label">Current Status</div>
+      <div class="status-state clocked-out" id="status-state">Not Clocked In</div>
+      <div class="status-time" id="status-time">No previous shifts</div>
+      <div class="duration-badge" id="duration-badge" style="display:none"></div>
+    </div>
+
+    <button id="action-btn" class="clock-in" onclick="handleActionBtn()">Clock In</button>
+
+    <div class="tracking-row" onclick="toggleTracking()">
+      <div>
+        <div class="tracking-label">Location Tracking</div>
+        <div class="tracking-sub" id="tracking-sub">Tap to start automatic detection</div>
+      </div>
+      <div class="toggle" id="track-toggle"></div>
+    </div>
+
+    <div class="location-badge">
+      <span class="badge-icon" id="badge-icon">📡</span>
+      <div>
+        <div class="badge-label" id="badge-label">Tracking Off</div>
+        <div class="badge-sub" id="badge-sub">Enable tracking above to auto-detect location</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- LOCATIONS TAB -->
+  <section id="view-locations" class="view">
+    <div class="section-header">
+      <span class="section-title">Locations</span>
+    </div>
+
+    <div class="notice">
+      📌 Go to each location and tap "Set to Current Location" to save it. The app will alert you when you arrive or leave.
+    </div>
+
+    <div class="location-card">
+      <h3>Work Site</h3>
+      <div id="work-coords" class="loc-unset">Not set</div>
+      <div id="work-time" class="loc-set-time"></div>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="setLocation('work')">📍 Set to Current</button>
+        <button class="btn btn-danger" onclick="clearLocation('work')">Clear</button>
+      </div>
+    </div>
+
+    <div class="location-card">
+      <h3>Shop / Depot</h3>
+      <div id="shop-coords" class="loc-unset">Not set</div>
+      <div id="shop-time" class="loc-set-time"></div>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="setLocation('shop')">📍 Set to Current</button>
+        <button class="btn btn-danger" onclick="clearLocation('shop')">Clear</button>
+      </div>
+    </div>
+
+    <div class="radius-card">
+      <h3>Detection Radius</h3>
+      <div class="radius-value"><span id="radius-display">200</span>m</div>
+      <input type="range" id="radius-slider" min="50" max="500" step="25" value="200"
+             oninput="updateRadius(this.value)">
+      <div class="radius-labels"><span>50m (tight)</span><span>500m (loose)</span></div>
+    </div>
+  </section>
+
+  <!-- LOG TAB -->
+  <section id="view-log" class="view">
+    <div class="section-header">
+      <span class="section-title">Time Log</span>
+      <button class="btn btn-secondary" style="font-size:12px;padding:6px 12px" onclick="clearLog()">Clear All</button>
+    </div>
+
+    <div class="log-summary">
+      <div>
+        <div class="log-summary-label">Today's Total</div>
+        <div class="log-today" id="today-total">—</div>
+      </div>
+      <div style="text-align:right">
+        <div class="log-summary-label">This Week</div>
+        <div class="log-week" id="week-total">—</div>
+      </div>
+    </div>
+
+    <div id="log-list"></div>
+  </section>
+
+</main>
+
+<!-- Bottom nav -->
+<nav id="tabs">
+  <button class="tab-btn active" data-tab="status" onclick="switchTab('status')">
+    <span class="tab-icon">⏱</span>Status
+  </button>
+  <button class="tab-btn" data-tab="locations" onclick="switchTab('locations')">
+    <span class="tab-icon">📍</span>Locations
+  </button>
+  <button class="tab-btn" data-tab="log" onclick="switchTab('log')">
+    <span class="tab-icon">📋</span>Log
+  </button>
+</nav>
+
+<div id="toast"></div>
+
+<script>
+// =====================================================================
+// STATE
+// =====================================================================
+let state = {
+  workLocation: null,   // { lat, lng, setAt }
+  shopLocation: null,   // { lat, lng, setAt }
+  radius: 200,
+  isClockedIn: false,
+  clockInTime: null,    // ISO string
+  log: [],              // [{ id, clockIn, clockOut }]
+};
+
+let watchId = null;
+let currentPos = null;
+let locationStatus = 'unknown'; // at_work | at_shop | in_transit | unknown
+let timerRef = null;
+let wakeLock = null;
+let pendingAlertAction = null;
+let activeTab = 'status';
+
+// =====================================================================
+// PERSISTENCE
+// =====================================================================
+function loadState() {
+  try {
+    const s = localStorage.getItem('cico_v2');
+    if (s) Object.assign(state, JSON.parse(s));
+  } catch (e) {}
+}
+
+function saveState() {
+  try { localStorage.setItem('cico_v2', JSON.stringify(state)); } catch (e) {}
+}
+
+// =====================================================================
+// UTILS
+// =====================================================================
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat/2)**2 +
+    Math.cos(lat1*Math.PI/180) * Math.cos(lat2*Math.PI/180) * Math.sin(dLon/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+function fmtTime(iso) {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleTimeString('en-US', {hour:'numeric', minute:'2-digit', hour12:true});
+}
+
+function fmtDate(iso) {
+  if (!iso) return '';
+  return new Date(iso).toLocaleDateString('en-US', {weekday:'short', month:'short', day:'numeric'});
+}
+
+function fmtDur(ms) {
+  if (!ms || ms <= 0) return '0m';
+  const mins = Math.floor(ms / 60000);
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
+function elapsed() {
+  if (!state.isClockedIn || !state.clockInTime) return '';
+  return fmtDur(Date.now() - new Date(state.clockInTime).getTime());
+}
+
+// =====================================================================
+// CLOCK IN / OUT
+// =====================================================================
+function clockIn(auto) {
+  if (state.isClockedIn) return;
+  state.isClockedIn = true;
+  state.clockInTime = new Date().toISOString();
+  state.log.unshift({ id: Date.now(), clockIn: state.clockInTime, clockOut: null });
+  saveState();
+  showToast((auto ? '📍 Auto clocked in at ' : '✅ Clocked in at ') + fmtTime(state.clockInTime));
+  renderStatus();
+  startTimer();
+  if (navigator.vibrate) navigator.vibrate([80, 40, 80]);
+}
+
+function clockOut(auto) {
+  if (!state.isClockedIn) return;
+  const now = new Date().toISOString();
+  const entry = state.log.find(e => !e.clockOut);
+  if (entry) entry.clockOut = now;
+  state.isClockedIn = false;
+  state.clockInTime = null;
+  saveState();
+  const dur = entry ? fmtDur(new Date(entry.clockOut) - new Date(entry.clockIn)) : '';
+  showToast((auto ? '📍 Auto clocked out' : '✅ Clocked out') + (dur ? ` · ${dur}` : ''));
+  renderStatus();
+  stopTimer();
+  if (navigator.vibrate) navigator.vibrate([80, 40, 80]);
+}
+
+function handleActionBtn() {
+  if (state.isClockedIn) clockOut(false);
+  else clockIn(false);
+}
+
+function startTimer() {
+  stopTimer();
+  timerRef = setInterval(() => {
+    const badge = document.getElementById('duration-badge');
+    if (badge && state.isClockedIn) badge.textContent = '⏱ ' + elapsed();
+  }, 30000);
+}
+
+function stopTimer() {
+  if (timerRef) { clearInterval(timerRef); timerRef = null; }
+}
+
+// =====================================================================
+// GEOLOCATION
+// =====================================================================
+function toggleTracking() {
+  if (watchId !== null) stopTracking();
+  else startTracking();
+}
+
+async function startTracking() {
+  if (!navigator.geolocation) { showToast('GPS not available in this browser'); return; }
+
+  if (window.Notification && Notification.permission === 'default') {
+    await Notification.requestPermission().catch(() => {});
+  }
+
+  if (navigator.wakeLock) {
+    navigator.wakeLock.request('screen').then(wl => { wakeLock = wl; }).catch(() => {});
+  }
+
+  watchId = navigator.geolocation.watchPosition(onPosition, onPositionError, {
+    enableHighAccuracy: true, timeout: 30000, maximumAge: 10000,
+  });
+
+  showToast('📡 Tracking started — keep app open');
+  renderStatus();
+}
+
+function stopTracking() {
+  if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
+  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+  locationStatus = 'unknown';
+  showToast('Tracking stopped');
+  renderStatus();
+}
+
+function onPosition(pos) {
+  currentPos = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+  checkGeofences();
+  renderStatus();
+}
+
+function onPositionError(err) {
+  renderStatus();
+}
+
+let lastNotifyStatus = null;
+
+function checkGeofences() {
+  if (!currentPos) return;
+
+  const { lat, lng } = currentPos;
+  let newStatus = (state.workLocation || state.shopLocation) ? 'in_transit' : 'unknown';
+
+  if (state.workLocation) {
+    if (haversine(lat, lng, state.workLocation.lat, state.workLocation.lng) <= state.radius) {
+      newStatus = 'at_work';
+    }
+  }
+
+  if (state.shopLocation && newStatus !== 'at_work') {
+    if (haversine(lat, lng, state.shopLocation.lat, state.shopLocation.lng) <= state.radius) {
+      newStatus = 'at_shop';
+    }
+  }
+
+  const prev = locationStatus;
+  locationStatus = newStatus;
+
+  if (newStatus !== prev) {
+    if (newStatus === 'at_work' && !state.isClockedIn) {
+      showAlert('📍 Arrived at work site!', 'Clock In Now', () => clockIn(true));
+      pushNotif('Arrived at work', 'Tap to clock in');
+    } else if (newStatus === 'at_shop' && state.isClockedIn) {
+      showAlert('🏠 Back at the shop!', 'Clock Out Now', () => clockOut(true));
+      pushNotif('Back at the shop', 'Tap to clock out');
+    }
+  }
+}
+
+function pushNotif(title, body) {
+  if (window.Notification && Notification.permission === 'granted') {
+    try { new Notification(title, { body }); } catch (e) {}
+  }
+}
+
+// =====================================================================
+// ALERT BANNER
+// =====================================================================
+function showAlert(msg, btnText, action) {
+  document.getElementById('alert-title').textContent = msg;
+  document.getElementById('alert-confirm').textContent = btnText;
+  pendingAlertAction = action;
+  document.getElementById('location-alert').classList.add('show');
+  if (navigator.vibrate) navigator.vibrate([200, 80, 200, 80, 200]);
+}
+
+function hideAlert() {
+  document.getElementById('location-alert').classList.remove('show');
+  pendingAlertAction = null;
+}
+
+document.getElementById('alert-confirm').addEventListener('click', () => {
+  if (pendingAlertAction) pendingAlertAction();
+  hideAlert();
+});
+document.getElementById('alert-dismiss').addEventListener('click', hideAlert);
+
+// =====================================================================
+// LOCATION SETUP
+// =====================================================================
+function setLocation(type) {
+  if (!navigator.geolocation) { showToast('GPS not available'); return; }
+  showToast('Getting GPS fix...');
+  navigator.geolocation.getCurrentPosition(
+    pos => {
+      const loc = { lat: pos.coords.latitude, lng: pos.coords.longitude, setAt: new Date().toISOString() };
+      if (type === 'work') state.workLocation = loc;
+      else state.shopLocation = loc;
+      saveState();
+      showToast(`✅ ${type === 'work' ? 'Work site' : 'Shop'} location saved!`);
+      renderLocations();
+    },
+    err => showToast('GPS error: ' + err.message),
+    { enableHighAccuracy: true, timeout: 20000 }
+  );
+}
+
+function clearLocation(type) {
+  if (type === 'work') state.workLocation = null;
+  else state.shopLocation = null;
+  saveState();
+  renderLocations();
+  showToast('Location cleared');
+}
+
+function updateRadius(val) {
+  state.radius = parseInt(val);
+  document.getElementById('radius-display').textContent = val;
+  saveState();
+}
+
+// =====================================================================
+// TAB SWITCHING
+// =====================================================================
+function switchTab(tab) {
+  activeTab = tab;
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.getElementById('view-' + tab).classList.add('active');
+  if (tab === 'log') renderLog();
+}
+
+// =====================================================================
+// RENDER: STATUS
+// =====================================================================
+function renderStatus() {
+  const tracking = watchId !== null;
+
+  document.getElementById('pulse-dot').classList.toggle('active', tracking);
+  document.getElementById('track-toggle').classList.toggle('on', tracking);
+
+  const card = document.getElementById('status-card');
+  const stateEl = document.getElementById('status-state');
+  const timeEl = document.getElementById('status-time');
+  const badge = document.getElementById('duration-badge');
+  const btn = document.getElementById('action-btn');
+
+  if (state.isClockedIn) {
+    card.classList.add('clocked-in');
+    stateEl.textContent = 'Clocked In';
+    stateEl.className = 'status-state clocked-in';
+    timeEl.textContent = `Since ${fmtTime(state.clockInTime)} · ${fmtDate(state.clockInTime)}`;
+    badge.style.display = 'inline-block';
+    badge.textContent = '⏱ ' + elapsed();
+    btn.textContent = 'Clock Out';
+    btn.className = 'clock-out';
+  } else {
+    card.classList.remove('clocked-in');
+    stateEl.textContent = 'Not Clocked In';
+    stateEl.className = 'status-state clocked-out';
+    const last = state.log.find(e => e.clockOut);
+    timeEl.textContent = last ? `Last out: ${fmtTime(last.clockOut)} · ${fmtDate(last.clockOut)}` : 'No previous shifts';
+    badge.style.display = 'none';
+    btn.textContent = 'Clock In';
+    btn.className = 'clock-in';
+  }
+
+  // Tracking sub-label
+  const sub = document.getElementById('tracking-sub');
+  if (tracking) {
+    sub.textContent = currentPos
+      ? `GPS active · ${currentPos.lat.toFixed(5)}, ${currentPos.lng.toFixed(5)}`
+      : 'Acquiring GPS signal…';
+  } else {
+    sub.textContent = 'Tap to start automatic detection';
+  }
+
+  // Location badge
+  const icon = document.getElementById('badge-icon');
+  const lbl = document.getElementById('badge-label');
+  const bsub = document.getElementById('badge-sub');
+
+  if (!tracking) {
+    icon.textContent = '📡'; lbl.textContent = 'Tracking Off';
+    bsub.textContent = 'Enable tracking to auto-detect arrivals';
+  } else if (locationStatus === 'at_work') {
+    icon.textContent = '🏗️'; lbl.textContent = 'At Work Site ✓';
+    bsub.textContent = 'Within detection zone';
+  } else if (locationStatus === 'at_shop') {
+    icon.textContent = '🏠'; lbl.textContent = 'At Shop / Depot ✓';
+    bsub.textContent = 'Within detection zone';
+  } else if (locationStatus === 'in_transit') {
+    icon.textContent = '🚐'; lbl.textContent = 'In Transit';
+    bsub.textContent = 'Not near a saved location';
+  } else {
+    icon.textContent = '📡'; lbl.textContent = 'GPS Active';
+    bsub.textContent = 'Set locations in the Locations tab';
+  }
+}
+
+// =====================================================================
+// RENDER: LOCATIONS
+// =====================================================================
+function renderLocations() {
+  const { workLocation, shopLocation, radius } = state;
+
+  if (workLocation) {
+    document.getElementById('work-coords').className = 'loc-coords';
+    document.getElementById('work-coords').textContent =
+      `${workLocation.lat.toFixed(5)}, ${workLocation.lng.toFixed(5)}`;
+    document.getElementById('work-time').textContent =
+      `Set ${fmtDate(workLocation.setAt)} at ${fmtTime(workLocation.setAt)}`;
+  } else {
+    document.getElementById('work-coords').className = 'loc-unset';
+    document.getElementById('work-coords').textContent = 'Not set';
+    document.getElementById('work-time').textContent = '';
+  }
+
+  if (shopLocation) {
+    document.getElementById('shop-coords').className = 'loc-coords';
+    document.getElementById('shop-coords').textContent =
+      `${shopLocation.lat.toFixed(5)}, ${shopLocation.lng.toFixed(5)}`;
+    document.getElementById('shop-time').textContent =
+      `Set ${fmtDate(shopLocation.setAt)} at ${fmtTime(shopLocation.setAt)}`;
+  } else {
+    document.getElementById('shop-coords').className = 'loc-unset';
+    document.getElementById('shop-coords').textContent = 'Not set';
+    document.getElementById('shop-time').textContent = '';
+  }
+
+  document.getElementById('radius-display').textContent = radius;
+  document.getElementById('radius-slider').value = radius;
+}
+
+// =====================================================================
+// RENDER: LOG
+// =====================================================================
+function renderLog() {
+  const list = document.getElementById('log-list');
+
+  if (!state.log.length) {
+    list.innerHTML = '<div class="log-empty">No time entries yet.<br>Clock in to start tracking your shifts.</div>';
+    document.getElementById('today-total').textContent = '—';
+    document.getElementById('week-total').textContent = '—';
+    return;
+  }
+
+  const todayStr = new Date().toDateString();
+  const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  let todayMs = 0, weekMs = 0;
+
+  state.log.forEach(e => {
+    const start = new Date(e.clockIn);
+    const end = e.clockOut ? new Date(e.clockOut) : new Date();
+    const dur = end - start;
+    if (dur > 0) {
+      if (start.toDateString() === todayStr) todayMs += dur;
+      if (start.getTime() >= weekAgo) weekMs += dur;
+    }
+  });
+
+  document.getElementById('today-total').textContent = todayMs > 0 ? fmtDur(todayMs) : '0m';
+  document.getElementById('week-total').textContent = weekMs > 0 ? fmtDur(weekMs) : '0m';
+
+  list.innerHTML = state.log.map(e => {
+    const active = !e.clockOut;
+    const dur = active
+      ? fmtDur(Date.now() - new Date(e.clockIn).getTime())
+      : fmtDur(new Date(e.clockOut) - new Date(e.clockIn));
+    return `
+      <div class="log-entry${active ? ' in-progress' : ''}">
+        <button class="log-delete" onclick="deleteEntry(${e.id})" title="Delete">×</button>
+        <div class="log-entry-date">${fmtDate(e.clockIn)}</div>
+        <div class="log-row">
+          <span class="log-lbl">Clocked In</span>
+          <span class="log-val">${fmtTime(e.clockIn)}</span>
+        </div>
+        <div class="log-row">
+          <span class="log-lbl">Clocked Out</span>
+          <span class="log-val">${e.clockOut ? fmtTime(e.clockOut) : '—'}</span>
+        </div>
+        ${active
+          ? `<span class="log-active-badge">⏱ In Progress · ${dur}</span>`
+          : `<span class="log-dur">${dur}</span>`
+        }
+      </div>`;
+  }).join('');
+}
+
+function deleteEntry(id) {
+  state.log = state.log.filter(e => e.id !== id);
+  saveState();
+  renderLog();
+}
+
+function clearLog() {
+  if (!confirm('Delete all time log entries? This cannot be undone.')) return;
+  state.log = [];
+  if (state.isClockedIn) {
+    state.isClockedIn = false;
+    state.clockInTime = null;
+    stopTimer();
+  }
+  saveState();
+  renderStatus();
+  renderLog();
+}
+
+// =====================================================================
+// TOAST
+// =====================================================================
+let toastTimer;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+}
+
+// =====================================================================
+// INIT
+// =====================================================================
+loadState();
+renderStatus();
+renderLocations();
+
+if (state.isClockedIn) startTimer();
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && state.isClockedIn) renderStatus();
+});
+</script>
+</body>
+</html>
